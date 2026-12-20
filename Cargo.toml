@@ -1,0 +1,23 @@
+[workspace]
+
+[package]
+name = "atp-love_letter_2019"
+version = "0.2.1"
+edition = "2024"
+rust-version = "1.100.1"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+plugin-sdk = { path = ".cargo/atp-sdk" }
+serde = { version = "1", default-features = false, features = ["alloc", "derive"] }
+serde_json = { version = "1", default-features = false, features = ["alloc"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

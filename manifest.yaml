@@ -1,0 +1,37 @@
+schema_version: "1.2"
+plugin_id: "love_letter_2019"
+name: "情书（2019 版）"
+version: "0.2.1"
+engine_api_version: "^2.0"
+author: "AI Tabletop Engine contributors"
+license: "MIT"
+description: "21 张宫廷牌库（0 间谍至 9 公主），2 至 6 人轮流抽一打一，通过推理、护卫与比点赢取钟情标记。"
+tags: ["情书", "卡牌", "推理", "轻策略"]
+category: "card_board"
+kind: "wasm"
+wasm_entry: "plugin.wasm"
+sandbox_limits:
+  max_memory_mb: 8
+  max_fuel_per_call: 10000000
+players:
+  min: 2
+  max: 6
+modes:
+  supports_local_solo: true
+  supports_remote_multiplayer: true
+  supports_all_ai_sim: true
+  requires_ai_gm: false
+capabilities:
+  floor_modes: ["sequential"]
+  channels: ["turn", "public"]
+  chat_policy:
+    free_channels: [public]
+    action_speech: [play]
+    max_length: 500
+    ai_replies: true
+  guest_install_required: false
+permissions:
+  network_access: false
+  filesystem_scope: "plugin_assets_ro"
+integrity:
+  content_sha256: null

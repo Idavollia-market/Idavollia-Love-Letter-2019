@@ -1,0 +1,18 @@
+[dependencies.serde]
+default-features = false
+features = ["alloc", "derive"]
+version = "1"
+
+[dependencies.serde_json]
+default-features = false
+features = ["alloc"]
+version = "1"
+
+[package]
+authors = ["AI Tabletop Engine contributors"]
+edition = "2024"
+license = "LicenseRef-UNLICENSED"
+name = "plugin-sdk"
+publish = false
+rust-version = "1.100.1"
+version = "0.2.0"

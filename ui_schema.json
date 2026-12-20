@@ -1,0 +1,147 @@
+{
+  "schema_version": "1.2",
+  "phase_labels": {
+    "play": "出牌",
+    "chancellor": "整理手牌",
+    "round_result": "本轮结算",
+    "match_over": "终局"
+  },
+  "rules_guide": {
+    "title": "怎么玩《情书》",
+    "sections": [
+      {
+        "heading": "简介",
+        "paragraphs": [
+          "你是向公主送信的追求者。目标是收集钟情标记。",
+          "赢得一轮，得到 1 枚标记。要赢得一轮，你得在牌库抽完时握有点数最高的手牌，或者成为本轮唯一还留在场上的人。"
+        ]
+      },
+      {
+        "heading": "准备",
+        "paragraphs": [
+          "洗匀 21 张角色牌，每人发 1 张。再从牌库顶暗置 1 张，不看、不公开，本轮移出游戏。",
+          "上一轮的胜者先手。第一轮的先手由房间随机决定。之后按座次顺时针行动。"
+        ]
+      },
+      {
+        "heading": "你的回合",
+        "paragraphs": [
+          "先从牌库抽 1 张，再从两张手牌里打出 1 张，并结算效果。",
+          "打出的牌正面朝上留在桌面。出局时，剩余手牌也正面朝上弃掉。打出和弃掉的牌一直正面朝上。",
+          "牌库在回合开始前已经空了，就不再抽牌，本轮直接结束。"
+        ]
+      },
+      {
+        "heading": "一轮如何分出胜负",
+        "paragraphs": [
+          "牌库抽完后，仍在场的人亮出手牌。点数最高的人把信送到公主面前，得到 1 枚标记。",
+          "手牌点数相同，则并列，各得 1 枚标记。",
+          "场上只剩一名玩家时，该玩家直接赢得这一轮。"
+        ]
+      },
+      {
+        "heading": "整场要集齐几枚标记",
+        "paragraphs": [
+          "2 人 6 枚，3 人 5 枚，4 人 4 枚，5 人 3 枚，6 人 3 枚。率先达到的人赢得整场。"
+        ]
+      },
+      {
+        "heading": "十张角色牌",
+        "paragraphs": [
+          "0 间谍 ×2。打出或弃掉后，若本轮结束时你还未出局，并且全场只有你这样处理过间谍，额外得到 1 枚标记。你若同时赢下这一轮，两枚叠在一起，一共 2 枚；没赢也仍得到间谍这 1 枚。同一人处理两张间谍，也只能因此多得 1 枚。",
+          "1 守卫 ×6。指定另一名玩家，并声明一个不是守卫的角色。声明正确，对方出局，手牌正面弃掉。",
+          "2 祭祀 ×2。查看另一名玩家的手牌。结果只有你能看见。",
+          "3 男爵 ×2。与另一名玩家比点数，较小者出局并公开手牌。点数相同则都不出局，也不公开双方的牌。",
+          "4 侍女 ×2。直到你的下一回合开始，其他牌不能指定你。",
+          "5 王子 ×2。指定任意存活玩家，包括你自己。该玩家弃掉手牌并抽 1 张。弃掉的若是公主，则立刻出局。",
+          "6 大臣 ×2。抽 2 张，连同原来的手牌一共 3 张。留下 1 张，另外 2 张按你指定的顺序放到牌库底。先放回的那张会先被抽到。",
+          "7 国王 ×1。与另一名玩家交换手牌。交换这件事是公开的，两张牌的身份不公开。",
+          "8 女伯爵 ×1。没有效果。若你同时握有国王或王子，这一手只能打出女伯爵。",
+          "9 公主 ×1。打出或弃掉公主时，你立刻出局。"
+        ]
+      },
+      {
+        "heading": "容易忽略的情况",
+        "paragraphs": [
+          "大臣：牌库只剩 1 张时，抽到这张，再留下点数较高的一张，另一张放回牌库底，不进入三张整理。牌库已经空了，大臣没有效果。",
+          "王子：牌库已经空时，被指定的玩家改抽那张暗置牌。当时仍不公开它是哪一张。其他必须抽牌而牌库已空的情况，也改抽这张暗置牌。",
+          "若其他存活玩家都受侍女保护，守卫、祭祀、男爵和国王打出后没有效果。这时打出王子，你必须弃掉自己的手牌。"
+        ]
+      }
+    ]
+  },
+  "reference": {
+    "title": "角色提示",
+    "images": [
+      {
+        "asset_id": "reference",
+        "alt": "0–9 角色提示",
+        "caption": "点数与效果"
+      }
+    ]
+  },
+  "components": [
+    {
+      "component": "target_selector",
+      "action_types": ["play"]
+    },
+    { "component": "secret_drawer" },
+    { "component": "table_scene" }
+  ],
+  "assets": {
+    "cover": "assets/cover.webp",
+    "table": "assets/table.webp",
+    "images": {
+      "spy": "assets/card-0-spy.webp",
+      "guard": "assets/card-1-guard.webp",
+      "priest": "assets/card-2-priest.webp",
+      "baron": "assets/card-3-baron.webp",
+      "handmaid": "assets/card-4-handmaid.webp",
+      "prince": "assets/card-5-prince.webp",
+      "chancellor": "assets/card-6-chancellor.webp",
+      "king": "assets/card-7-king.webp",
+      "countess": "assets/card-8-countess.webp",
+      "princess": "assets/card-9-princess.webp",
+      "reference": "assets/reference.webp",
+      "token": "assets/token.webp",
+      "back": "assets/card-back.webp",
+      "dock_surface": "assets/dock/surface.svg",
+      "dock_hover": "assets/dock/hover.svg",
+      "dock_pressed": "assets/dock/pressed.svg",
+      "dock_play": "assets/dock/play.svg",
+      "dock_keep": "assets/dock/keep.svg",
+      "dock_continue": "assets/dock/continue.svg"
+    }
+  },
+  "action_dock": {
+    "surface": {
+      "background": "dock_surface",
+      "opacity": 0.86
+    },
+    "font": {
+      "family": "serif",
+      "size": 15,
+      "weight": 600,
+      "color": "#FFF0DA",
+      "shadow": "dark"
+    },
+    "button": {
+      "background_color": "#813248",
+      "hover_background": "dock_hover",
+      "pressed_background": "dock_pressed",
+      "opacity": 0.88,
+      "radius": 22,
+      "layout": "icon_left",
+      "icon_size": 21
+    },
+    "actions": {
+      "play": { "icon": "dock_play" },
+      "keep": { "icon": "dock_keep" },
+      "continue": { "icon": "dock_continue" }
+    },
+    "confirm": {
+      "background_color": "#FFDB91",
+      "opacity": 0.78
+    }
+  }
+}
