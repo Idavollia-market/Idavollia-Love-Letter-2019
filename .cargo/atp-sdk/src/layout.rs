@@ -12,6 +12,8 @@ pub enum LayoutSize {
     Fill,
     Px(u32),
     Fr(u32),
+    /// 仅用于高度，按舞台可用视口高度的百分比计算。
+    Vh(u32),
 }
 
 /// 间距预设，分别对应 0、8、12、16 CSS 像素。
@@ -166,6 +168,11 @@ pub fn fr(n: u32) -> LayoutSize {
 pub fn px(n: u32) -> LayoutSize {
     LayoutSize::Px(n)
 }
+/// 按舞台可用高度的正整数百分比分配外框，嵌套时仍以舞台为准。
+pub fn vh(n: u32) -> LayoutSize {
+    assert!(n > 0, "vh 必须为正整数");
+    LayoutSize::Vh(n)
+}
 impl From<u32> for Spacing {
     fn from(v: u32) -> Self {
         Self::Px(v)
@@ -211,6 +218,7 @@ impl LayoutNode {
     }
     /// 设置宽度偏好。
     pub fn width(mut self, v: LayoutSize) -> Self {
+        assert!(!matches!(v, LayoutSize::Vh(_)), "vh 仅用于高度");
         self.props().width = Some(v);
         self
     }
