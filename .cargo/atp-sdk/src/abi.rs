@@ -8,6 +8,7 @@ use alloc::{collections::BTreeMap, string::String, vec::Vec};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use crate::layout::*;
 pub use crate::wire::*;
 
 /// 唯一允许的宿主导入模块。

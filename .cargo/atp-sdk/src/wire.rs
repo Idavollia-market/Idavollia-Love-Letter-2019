@@ -6,6 +6,7 @@
 //! 约束：
 //!   - 载荷字段与共享协议的序列化契约一致，宿主直接使用协议类型收发。
 
+use crate::layout::LayoutNode;
 use alloc::{collections::BTreeMap, string::String, vec::Vec};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -118,12 +119,33 @@ pub struct ProjectedView {
     pub ui_directives: Vec<UiDirective>,
 }
 
-/// 声明客户端应在裁剪视图中呈现的标准界面组件及其数据。
+/// 投影中的舞台入口和宿主工具。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(remote = "Self", tag = "component", rename_all = "snake_case")]
+#[serde(tag = "component", rename_all = "snake_case", deny_unknown_fields)]
 pub enum UiDirective {
-    /// 在舞台同一行排列标准组件和沙盒面板。
-    Row { children: Vec<UiDirective> },
+    /// 当前视角唯一的可选舞台。
+    Layout { root: LayoutNode },
+    /// 集中展示仅当前查看者可见的条目，并可要求按住查看。
+    SecretDrawer {
+        entries: Vec<SecretEntry>,
+        press_to_reveal: bool,
+    },
+    /// 打开一份由插件撰写的规则说明。客户端只排版，不写具体游戏规则。
+    RulesGuide {
+        title: String,
+        sections: Vec<GuideSection>,
+    },
+}
+
+/// 舞台叶子，只包含允许在布局中排列的展示组件。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    remote = "Self",
+    tag = "component",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
+pub enum StageComponent {
     /// 挂载插件清单声明的包内面板。
     SandboxPanel,
     /// 挂载具名入口，在线格式沿用 sandbox_panel。
@@ -133,14 +155,6 @@ pub enum UiDirective {
     PhaseHero,
     /// 以列表显示公开席位和当前动作的目标选择状态。
     SeatList,
-    /// 在给定候选和数量限制内选择动作目标。
-    TargetSelector {
-        action_type: String,
-        target_ids: Vec<String>,
-        min_targets: u32,
-        max_targets: u32,
-        confirm: bool,
-    },
     /// 排列当前查看者获准接收的线索卡。
     ClueCardGrid { cards: Vec<ClueCard> },
     /// 显示插件在公开 UI 资源索引中声明的图片。
@@ -157,39 +171,33 @@ pub enum UiDirective {
         inventory: Vec<String>,
         checks: Vec<GameAction>,
     },
-    /// 集中展示仅当前查看者可见的条目，并可要求按住查看。
-    SecretDrawer {
-        entries: Vec<SecretEntry>,
-        press_to_reveal: bool,
-    },
     /// 按椭圆牌桌摆放席位、公共牌区、牌堆和查看者手牌。
     ///
     /// 客户端只排版，并把点选写进动作字段，不解释具体游戏规则。
     TableScene {
-        /// 旧版牌桌摘要。新插件请使用 `ProjectedView.public_state.summary`。
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        center_note: Option<String>,
         seats: Vec<TableSeat>,
         zones: Vec<TableZone>,
     },
-    /// 打开一份由插件撰写的规则说明。客户端只排版，不写具体游戏规则。
-    RulesGuide {
-        title: String,
-        sections: Vec<GuideSection>,
-    },
 }
 
-impl Serialize for UiDirective {
+impl Serialize for StageComponent {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         Self::serialize(self, serializer)
     }
 }
 
-impl<'de> Deserialize<'de> for UiDirective {
+impl<'de> Deserialize<'de> for StageComponent {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let mut value = Value::deserialize(deserializer)?;
-        if value["component"] == "sandbox_panel" && !value["panel_id"].is_null() {
-            value["component"] = Value::String("named_sandbox_panel".into());
+        if value["component"] == "sandbox_panel" {
+            if value.get("replaces_table").is_some() {
+                return Err(serde::de::Error::custom(
+                    "sandbox_panel 不支持 replaces_table，请删除该字段，按需下发 table_scene",
+                ));
+            }
+            if !value["panel_id"].is_null() {
+                value["component"] = Value::String("named_sandbox_panel".into());
+            }
         }
         Self::deserialize(value).map_err(serde::de::Error::custom)
     }
@@ -366,7 +374,7 @@ pub struct TablePick {
     pub value: Value,
     /// 选中后还必须提交的其他字段。
     pub requires: Vec<String>,
-    /// 选中后允许作为目标的席位。为空时沿用目标选择器的候选。
+    /// 选中后允许作为目标的席位。为空时沿用动作 Schema 候选与可见席位的交集。
     pub target_ids: Vec<String>,
     /// 为真时，点选会换成新的主选项并清掉不再需要的字段。
     pub primary: bool,
@@ -376,7 +384,7 @@ pub struct TablePick {
     /// 等待后续点选时显示的引导文案。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
-    /// 字段齐备后是否需要确认。省略时沿用目标选择器的策略，默认需要确认。
+    /// 交互提示。所有动作都由玩家在行动区确认。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirm: Option<bool>,
 }

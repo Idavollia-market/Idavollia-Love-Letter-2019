@@ -623,16 +623,8 @@ fn handmaid_protects_until_next_turn_and_prince_can_target_self() {
     let out = apply_no_rng(&state, "p1", "play", json!({"card_id": "r1-01-4侍女"}));
     assert_no_secret_leaks(&out.state, &out.events);
     let spectator = view(&out.state, "spectator", ViewerAccess::Spectator);
-    let Some(UiDirective::TableScene {
-        center_note, seats, ..
-    }) = spectator
-        .ui_directives
-        .iter()
-        .find(|directive| matches!(directive, UiDirective::TableScene { .. }))
-    else {
-        panic!("观战视图应包含牌桌");
-    };
-    assert!(center_note.is_none());
+    assert_schema_1_3_layout(&spectator);
+    let (seats, _) = table_scene(&spectator);
     assert!(seats.iter().any(|seat| {
         seat.actor_id == "p1"
             && seat
@@ -655,7 +647,10 @@ fn handmaid_protects_until_next_turn_and_prince_can_target_self() {
         .unwrap();
     assert_eq!(guard["properties"]["target_id"]["type"], "null");
     assert_eq!(guard["properties"]["guess"]["type"], "null");
-    assert_eq!(prince["properties"]["target_id"]["enum"], json!(["p2"]));
+    assert_eq!(
+        prince["properties"]["target_id"]["oneOf"],
+        json!([{"const": "p2", "title": "2号"}])
+    );
     assert_eq!(prince["required"], json!(["card_id", "target_id"]));
 
     // p2 不能以受侍女保护的 p1 为守卫或王子目标
@@ -1040,38 +1035,80 @@ fn king_swaps_hands_without_revealing_cards_and_projection_image_panels() {
     assert!(!assets_3.contains(&"baron"));
 }
 
-/// 取出牌桌中指定区域。
-fn table_zone<'a>(view: &'a ProjectedView, id: &str) -> Option<&'a TableZone> {
+fn find_table_scene(node: &LayoutNode) -> Option<(&[TableSeat], &[TableZone])> {
+    match node {
+        LayoutNode::Item {
+            content: StageComponent::TableScene { seats, zones },
+            ..
+        } => Some((seats, zones)),
+        LayoutNode::Row { children, .. } | LayoutNode::Column { children, .. } => {
+            children.iter().find_map(find_table_scene)
+        }
+        LayoutNode::Item { .. } => None,
+    }
+}
+
+fn table_scene(view: &ProjectedView) -> (&[TableSeat], &[TableZone]) {
     view.ui_directives
         .iter()
         .find_map(|directive| match directive {
-            UiDirective::TableScene { zones, .. } => zones.iter().find(|zone| zone.id == id),
+            UiDirective::Layout { root } => find_table_scene(root),
             _ => None,
         })
+        .expect("视图应包含布局树中的牌桌")
+}
+
+fn assert_non_empty_layout(node: &LayoutNode) {
+    match node {
+        LayoutNode::Row { children, .. } | LayoutNode::Column { children, .. } => {
+            assert!(!children.is_empty(), "布局容器不得为空");
+            for child in children {
+                assert_non_empty_layout(child);
+            }
+        }
+        LayoutNode::Item { .. } => {}
+    }
+}
+
+fn assert_schema_1_3_layout(view: &ProjectedView) {
+    let layouts: Vec<_> = view
+        .ui_directives
+        .iter()
+        .filter_map(|directive| match directive {
+            UiDirective::Layout { root } => Some(root),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(layouts.len(), 1, "每份投影应只包含一棵布局树");
+    assert_non_empty_layout(layouts[0]);
+    let raw = serde_json::to_string(&view.ui_directives).expect("序列化指令");
+    assert!(!raw.contains("target_selector"), "不得再下发 target_selector");
+    assert!(!raw.contains("center_note"), "不得再下发 center_note");
+}
+
+/// 取出牌桌中指定区域。
+fn table_zone<'a>(view: &'a ProjectedView, id: &str) -> Option<&'a TableZone> {
+    let (_, zones) = table_scene(view);
+    zones.iter().find(|zone| zone.id == id)
 }
 
 /// 收集牌桌上出现的公开图片键。
 fn table_assets(view: &ProjectedView) -> Vec<&str> {
-    view.ui_directives
+    let (seats, zones) = table_scene(view);
+    seats
         .iter()
-        .flat_map(|directive| match directive {
-            UiDirective::TableScene { seats, zones, .. } => seats
+        .flat_map(|seat| {
+            seat.shown
                 .iter()
-                .flat_map(|seat| {
-                    seat.shown
-                        .iter()
-                        .map(|card| card.asset_id.as_str())
-                        .chain(seat.back_asset.as_deref())
-                        .chain(seat.token_asset.as_deref())
-                })
-                .chain(
-                    zones
-                        .iter()
-                        .flat_map(|zone| zone.cards.iter().map(|card| card.asset_id.as_str())),
-                )
-                .collect::<Vec<_>>(),
-            _ => Vec::new(),
+                .map(|card| card.asset_id.as_str())
+                .chain(seat.back_asset.as_deref())
+                .chain(seat.token_asset.as_deref())
         })
+        .chain(
+            zones
+                .iter()
+                .flat_map(|zone| zone.cards.iter().map(|card| card.asset_id.as_str())),
+        )
         .collect()
 }
 
@@ -1210,19 +1247,15 @@ fn presentation_tracks_cards_and_isolates_priest_peek() {
 
     // 手牌投影带有稳定的 instance_id。
     let p1_view = view(&out.state, "p1", ViewerAccess::Player);
-    let hand_ids: Vec<_> = p1_view
-        .ui_directives
+    let (_, p1_zones) = table_scene(&p1_view);
+    let hand_ids: Vec<_> = p1_zones
         .iter()
-        .find_map(|d| match d {
-            UiDirective::TableScene { zones, .. } => {
-                zones.iter().find(|z| z.id == "hand").map(|z| {
-                    z.cards
-                        .iter()
-                        .filter_map(|c| c.instance_id.as_deref())
-                        .collect::<Vec<_>>()
-                })
-            }
-            _ => None,
+        .find(|z| z.id == "hand")
+        .map(|z| {
+            z.cards
+                .iter()
+                .filter_map(|c| c.instance_id.as_deref())
+                .collect::<Vec<_>>()
         })
         .unwrap();
     assert_eq!(hand_ids, vec!["r1-02-4侍女"]);
@@ -1567,4 +1600,121 @@ fn one_of_schemas_avoid_top_level_duplication_while_keeping_titles() {
             .iter()
             .all(|b| b["additionalProperties"] == false && b.get("type").is_none())
     );
+}
+
+#[test]
+fn schema_1_3_layout_and_target_schemas_cover_all_phases_and_viewers() {
+    let mut board = base_board(3);
+    board.hands.insert(
+        "p1".into(),
+        vec![
+            card("r1-01-1守卫", Role::Guard),
+            card("r1-02-5王子", Role::Prince),
+        ],
+    );
+    board
+        .hands
+        .insert("p2".into(), vec![card("r1-03-4侍女", Role::Handmaid)]);
+    board
+        .hands
+        .insert("p3".into(), vec![card("r1-04-7国王", Role::King)]);
+    let state = custom_state(&board);
+
+    // 1. 出牌阶段：根为单棵 Layout，无 target_selector / center_note，target_id 与 guess 使用带标题 oneOf。
+    let active_view = view(&state, "p1", ViewerAccess::Player);
+    assert_schema_1_3_layout(&active_view);
+    let branches = active_view.allowed_actions[0].payload_schema["oneOf"]
+        .as_array()
+        .unwrap();
+    let guard = branches
+        .iter()
+        .find(|b| b["properties"]["card_id"]["const"] == "r1-01-1守卫")
+        .unwrap();
+    assert_eq!(
+        guard["properties"]["target_id"]["oneOf"],
+        json!([
+            {"const": "p2", "title": "2号"},
+            {"const": "p3", "title": "3号"}
+        ])
+    );
+    assert_eq!(
+        guard["properties"]["guess"]["oneOf"][0],
+        json!({"const": 0, "title": "0·间谍"})
+    );
+    let prince = branches
+        .iter()
+        .find(|b| b["properties"]["card_id"]["const"] == "r1-02-5王子")
+        .unwrap();
+    assert_eq!(
+        prince["properties"]["target_id"]["oneOf"],
+        json!([
+            {"const": "p2", "title": "2号"},
+            {"const": "p3", "title": "3号"},
+            {"const": "p1", "title": "1号"}
+        ])
+    );
+
+    // 2. 非行动玩家、普通观众、授权复盘均满足 Schema 1.3 布局树与隐私边界。
+    for (id, access, has_drawer) in [
+        ("p2", ViewerAccess::Player, true),
+        ("guest", ViewerAccess::Spectator, false),
+        ("replay", ViewerAccess::AuthorizedReplay, true),
+    ] {
+        let v = view(&state, id, access);
+        assert_schema_1_3_layout(&v);
+        assert!(v.allowed_actions.is_empty());
+        assert_eq!(
+            v.ui_directives
+                .iter()
+                .any(|d| matches!(d, UiDirective::SecretDrawer { .. })),
+            has_drawer
+        );
+    }
+
+    // 3. 大臣整理阶段保留 order_field 且布局合规。
+    let mut chan = board.clone();
+    chan.stage = Stage::Chancellor;
+    chan.hands.insert(
+        "p1".into(),
+        vec![
+            card("r1-10-7国王", Role::King),
+            card("r1-11-1守卫", Role::Guard),
+            card("r1-12-2祭祀", Role::Priest),
+        ],
+    );
+    let chan_view = view(&custom_state(&chan), "p1", ViewerAccess::Player);
+    assert_schema_1_3_layout(&chan_view);
+    assert_eq!(
+        table_zone(&chan_view, "hand").unwrap().order_field.as_deref(),
+        Some("bottom")
+    );
+
+    // 4. 终局阶段所有视角均为合法布局树。
+    let mut end = base_board(2);
+    end.deck.clear();
+    end.tokens.insert("p1".into(), end.target_tokens - 1);
+    end.hands.insert(
+        "p1".into(),
+        vec![
+            card("r1-01-4侍女", Role::Handmaid),
+            card("r1-02-9公主", Role::Princess),
+        ],
+    );
+    end.hands
+        .insert("p2".into(), vec![card("r1-03-1守卫", Role::Guard)]);
+    let over = apply_no_rng(
+        &custom_state(&end),
+        "p1",
+        "play",
+        json!({"card_id": "r1-01-4侍女"}),
+    );
+    assert_eq!(over.state.phase.name, "match_over");
+    for v in [
+        view(&over.state, "p1", ViewerAccess::Player),
+        view(&over.state, "guest", ViewerAccess::Spectator),
+    ] {
+        assert_schema_1_3_layout(&v);
+        assert!(v.allowed_actions.is_empty());
+        assert!(v.public_state["summary"].as_str().is_some_and(|s| !s.is_empty()));
+    }
 }

@@ -22,6 +22,8 @@ use abi::{
 
 /// 插件和宿主共用的操作编号、载荷和符号约定。
 pub mod abi;
+/// 舞台布局树和尺寸协议。
+pub mod layout;
 /// 链式桌面演出脚本构建器。
 pub mod presentation;
 mod wire;

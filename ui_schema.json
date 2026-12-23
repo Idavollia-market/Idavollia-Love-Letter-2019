@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.2",
+  "schema_version": "1.3",
   "phase_labels": {
     "play": "出牌",
     "chancellor": "整理手牌",
@@ -81,10 +81,7 @@
     ]
   },
   "components": [
-    {
-      "component": "target_selector",
-      "action_types": ["play"]
-    },
+    { "component": "layout" },
     { "component": "secret_drawer" },
     { "component": "table_scene" }
   ],

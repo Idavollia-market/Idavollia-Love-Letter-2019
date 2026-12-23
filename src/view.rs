@@ -2,7 +2,7 @@
 //!
 //! 职责：
 //!   1. 按参战席位、普通观众与特权复盘权限裁剪公开与私密字段。
-//!   2. 生成操作栏、席位选择器、椭圆牌桌和按住查看的秘密抽屉。
+//!   2. 生成操作栏、响应式布局树、椭圆牌桌和按住查看的秘密抽屉。
 //!
 //! 约束：
 //!   - `public_state` 绝不包含牌库顺序、暗置牌或任何手牌编号。
@@ -175,12 +175,12 @@ impl Board {
     pub(super) fn project(&self, viewer: ViewerContext) -> ProjectedView {
         let private_state = self.private_state(&viewer);
         let mut actions = Vec::new();
-        let mut ui = Vec::new();
+        let mut ui = vec![self.table_scene(&viewer)];
 
         if self.is_player(&viewer) {
             let actor = viewer.viewer_id.as_str();
             if self.can_actor_act(actor) {
-                self.offer_actions(actor, &mut actions, &mut ui);
+                self.offer_actions(actor, &mut actions);
             }
             ui.push(UiDirective::SecretDrawer {
                 entries: self.player_secret_entries(actor),
@@ -192,8 +192,6 @@ impl Board {
                 press_to_reveal: false,
             });
         }
-
-        ui.push(self.table_scene(&viewer));
 
         ProjectedView {
             room_id: self.room_id.clone(),
@@ -211,14 +209,9 @@ impl Board {
         }
     }
 
-    fn offer_actions(
-        &self,
-        actor: &str,
-        actions: &mut Vec<AllowedAction>,
-        ui: &mut Vec<UiDirective>,
-    ) {
+    fn offer_actions(&self, actor: &str, actions: &mut Vec<AllowedAction>) {
         match self.stage {
-            Stage::Play => self.offer_play(actor, actions, ui),
+            Stage::Play => self.offer_play(actor, actions),
             Stage::Chancellor => self.offer_chancellor(actor, actions),
             Stage::RoundResult => actions.push(AllowedAction {
                 action_type: "continue".into(),
@@ -232,7 +225,7 @@ impl Board {
         }
     }
 
-    fn offer_play(&self, actor: &str, actions: &mut Vec<AllowedAction>, ui: &mut Vec<UiDirective>) {
+    fn offer_play(&self, actor: &str, actions: &mut Vec<AllowedAction>) {
         let Some(hand) = self.hands.get(actor) else {
             return;
         };
@@ -251,13 +244,7 @@ impl Board {
 
         let all_target = legal.iter().all(|(_, required, _)| !required.is_empty());
         let any_guess = legal.iter().any(|(_, required, _)| required.len() == 2);
-        // 王子可选目标包含其他牌的目标集合，取最长列表可保留顺时针显示次序。
-        let target_ids = legal
-            .iter()
-            .map(|(_, _, targets)| targets)
-            .max_by_key(|ids| ids.len())
-            .expect("至少有一张可出的牌")
-            .clone();
+        let any_target = legal.iter().any(|(_, _, targets)| !targets.is_empty());
 
         // 优先排列所需字段最简单且尽量不直接打出公主的合法牌，便于操作与离线模拟首轮合法。
         legal.sort_by_key(|(card, required, _)| {
@@ -275,20 +262,13 @@ impl Board {
         let mut properties = serde_json::Map::new();
         properties.insert("card_id".into(), json!({"title": "要打出的手牌"}));
 
-        if !target_ids.is_empty() {
+        if any_target {
             properties.insert(
                 "target_id".into(),
                 json!({
                     "title": if all_target { "目标玩家" } else { "目标玩家（无目标牌可不选）" },
                 }),
             );
-            ui.push(UiDirective::TargetSelector {
-                action_type: "play".into(),
-                target_ids,
-                min_targets: u32::from(all_target),
-                max_targets: 1,
-                confirm: true,
-            });
         }
 
         if any_guess {
@@ -301,18 +281,33 @@ impl Board {
                 let mut required = vec!["card_id"];
                 required.extend(fields.iter().map(String::as_str));
                 let target = if fields.is_empty() {
-                    json!({"type":"null"})
+                    json!({"type": "null"})
                 } else {
-                    json!({"type":"string","enum":targets})
+                    let options: Vec<Value> = targets
+                        .iter()
+                        .map(|id| json!({"const": id, "title": self.seat_name(id)}))
+                        .collect();
+                    json!({"type": "string", "oneOf": options})
                 };
                 let guess = if fields.len() == 2 {
-                    json!({"type":"integer","enum":Role::NON_GUARD_RANKS})
+                    let options: Vec<Value> = Role::NON_GUARD_RANKS
+                        .into_iter()
+                        .filter_map(Role::from_rank)
+                        .map(|role| {
+                            json!({
+                                "const": role.rank(),
+                                "title": format!("{}·{}", role.rank(), role.name())
+                            })
+                        })
+                        .collect();
+                    json!({"type": "integer", "oneOf": options})
                 } else {
-                    json!({"type":"null"})
+                    json!({"type": "null"})
                 };
                 json!({
-                    "additionalProperties":false,"required":required,
-                    "properties":{"card_id":{"const":card.id},"target_id":target,"guess":guess}
+                    "additionalProperties": false,
+                    "required": required,
+                    "properties": {"card_id": {"const": card.id}, "target_id": target, "guess": guess}
                 })
             })
             .collect();
@@ -576,11 +571,10 @@ impl Board {
             }
         }
 
-        UiDirective::TableScene {
-            center_note: None,
+        layout(item(StageComponent::TableScene {
             seats: self.table_seats(viewer),
             zones,
-        }
+        }))
     }
 
     /// 列出席位在牌桌上的公开状态。本人手牌不在席位上重复摆出。
