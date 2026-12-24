@@ -23,7 +23,7 @@ atp validate .
 atp sim . --players 2 --games 10 --seed 1
 atp sim . --players 6 --games 10 --seed 1
 atp pack . -o dist
-atp validate dist/love_letter_2019-0.3.0.atp
+atp validate dist/love_letter_2019-0.4.0.atp
 ~~~
 
 ## 许可范围

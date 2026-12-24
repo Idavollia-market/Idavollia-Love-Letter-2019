@@ -177,6 +177,7 @@ pub enum StageComponent {
     TableScene {
         seats: Vec<TableSeat>,
         zones: Vec<TableZone>,
+        actions: Vec<TableAction>,
     },
 }
 
@@ -277,20 +278,14 @@ pub enum BadgeTone {
 
 /// 牌桌上的一块区域：手牌、桌心、牌堆、候选项或参考图。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TableZone {
     pub id: String,
     pub slot: TableSlot,
     pub label: String,
-    /// 仅当当前主选项声明需要该字段时显示。为空则始终显示。
-    pub when_field: Option<String>,
     /// 牌堆张数。为空时按卡片张数显示。
     pub count: Option<u32>,
-    /// 点选一张写入其 `pick.field`，其余按随后点选顺序写入该数组字段。
-    pub order_field: Option<String>,
     pub cards: Vec<TableCard>,
-    /// 区域落点和由该区域声明的席位落点。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub drops: Option<Vec<TableDrop>>,
     /// 挂载在该区域上的棋子或指示物。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tokens: Option<Vec<TableToken>>,
@@ -314,6 +309,7 @@ pub enum TableSlot {
 
 /// 牌桌上的一张牌或一张可点选的图片。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TableCard {
     /// 跨帧追踪同一张牌的稳定实例标识；暗置或不可追踪时省略。
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -328,7 +324,9 @@ pub struct TableCard {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail_placement: Option<TableCardDetailPlacement>,
     pub face_down: bool,
-    pub pick: Option<TablePick>,
+    /// 候选项的业务值，只能包含当前视角有权读取的数据。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value: Option<Value>,
 }
 
 /// 牌桌席位或区域上的通用棋子或指示物。
@@ -365,47 +363,153 @@ pub struct GuideSection {
     pub paragraphs: Vec<String>,
 }
 
-/// 点选一张牌时写入的动作字段。
+/// 单个可用动作在牌桌上的输入来源。字段顺序只用于消解同一来源的歧义。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TablePick {
+#[serde(deny_unknown_fields)]
+pub struct TableAction {
     pub action_type: String,
-    pub field: String,
-    /// 与动作 Schema 枚举项一致的 JSON 值。
-    pub value: Value,
-    /// 选中后还必须提交的其他字段。
-    pub requires: Vec<String>,
-    /// 选中后允许作为目标的席位。为空时沿用动作 Schema 候选与可见席位的交集。
-    pub target_ids: Vec<String>,
-    /// 为真时，点选会换成新的主选项并清掉不再需要的字段。
-    pub primary: bool,
-    /// 选中后必须再选落点，即使当前动作已具备全部必填字段。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub await_drop: Option<bool>,
-    /// 等待后续点选时显示的引导文案。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub hint: Option<String>,
-    /// 交互提示。所有动作都由玩家在行动区确认。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub confirm: Option<bool>,
+    pub bindings: Vec<TableBinding>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub field_order: Option<Vec<String>>,
 }
 
-/// 把已选字段带到显式区域或席位，并选定要提交的动作。
+/// 一次操作原子地填写多个参数。空映射仅选择动作。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TableDrop {
-    pub action_type: String,
-    /// 复制草稿中同名字段的值到落点动作。
-    pub carry_from_field: String,
-    /// 区域按钮或席位落点的操作文案。
-    pub label: String,
-    /// 为空时绑定当前区域；否则将点选的席位写入该动作字段。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub target_field: Option<String>,
-    /// 席位落点的候选列表。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub target_ids: Option<Vec<String>>,
-    /// 字段齐备后是否需要确认。默认需要确认。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub confirm: Option<bool>,
+#[serde(deny_unknown_fields)]
+pub struct TableBinding {
+    pub source: TableSource,
+    pub assign: BTreeMap<String, TableAssignment>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ordered: Option<bool>,
+}
+
+/// 只匹配当前视角可见的对象。区域和席位限定对象所属的位置。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum TableSource {
+    /// 可见卡牌。
+    Card {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        zone: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        seat: Option<String>,
+    },
+    /// 玩家席位。
+    Seat {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+    },
+    /// 桌面区域。
+    Zone {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+    },
+    /// 棋子或指示物。
+    Token {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        zone: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        seat: Option<String>,
+    },
+    /// 区域中带业务值的候选项。
+    Choice {
+        zone: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+    },
+    /// 行动区输入。
+    Form,
+}
+
+/// 字段来自对象、控件或固定的 JSON 值。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum TableAssignment {
+    /// 从本次操作读取值。
+    From { from: TableInputValue },
+    /// 固定值，保留原始 JSON 类型。
+    Const {
+        #[serde(rename = "const")]
+        value: Value,
+    },
+}
+
+/// 本次输入允许读取的内容。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TableInputValue {
+    /// 牌或棋子的实例标识、席位或区域标识。
+    ObjectId,
+    /// 候选项或控件的值。
+    Value,
+}
+
+impl TableAction {
+    /// 将一组交互来源关联到同名的可用动作。
+    pub fn new(kind: &str, bindings: Vec<TableBinding>) -> Self {
+        Self {
+            action_type: kind.into(),
+            bindings,
+            field_order: None,
+        }
+    }
+}
+
+impl TableBinding {
+    /// 只选定动作，不向载荷添加额外字段。
+    pub fn new(source: TableSource) -> Self {
+        Self {
+            source,
+            assign: BTreeMap::new(),
+            label: None,
+            hint: None,
+            ordered: None,
+        }
+    }
+    /// 从同一次输入中写入一个参数。
+    pub fn with(mut self, field: &str, value: TableInputValue) -> Self {
+        self.assign
+            .insert(field.into(), TableAssignment::From { from: value });
+        self
+    }
+    /// 用区域内的卡牌实例标识填写参数。
+    pub fn cards(zone: &str, field: &str) -> Self {
+        Self::new(TableSource::Card {
+            zone: Some(zone.into()),
+            seat: None,
+            id: None,
+        })
+        .with(field, TableInputValue::ObjectId)
+    }
+    /// 用候选牌携带的业务值填写参数。
+    pub fn choices(zone: &str, field: &str) -> Self {
+        Self::new(TableSource::Choice {
+            zone: zone.into(),
+            id: None,
+        })
+        .with(field, TableInputValue::Value)
+    }
+    /// 用玩家标识填写目标。
+    pub fn seats(field: &str) -> Self {
+        Self::new(TableSource::Seat { id: None }).with(field, TableInputValue::ObjectId)
+    }
+    /// 选定固定区域对应的用途。
+    pub fn zone(zone: &str, label: &str) -> Self {
+        Self {
+            label: Some(label.into()),
+            ..Self::new(TableSource::Zone {
+                id: Some(zone.into()),
+            })
+        }
+    }
 }
 
 /// 牌桌演出使用的统一空间锚点，解耦具体组件排版。

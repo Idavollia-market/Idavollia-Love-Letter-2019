@@ -624,7 +624,7 @@ fn handmaid_protects_until_next_turn_and_prince_can_target_self() {
     assert_no_secret_leaks(&out.state, &out.events);
     let spectator = view(&out.state, "spectator", ViewerAccess::Spectator);
     assert_schema_1_3_layout(&spectator);
-    let (seats, _) = table_scene(&spectator);
+    let (seats, _, _) = table_scene(&spectator);
     assert!(seats.iter().any(|seat| {
         seat.actor_id == "p1"
             && seat
@@ -993,12 +993,12 @@ fn king_swaps_hands_without_revealing_cards_and_projection_image_panels() {
         .insert("p3".into(), vec![card("r1-04-1守卫", Role::Guard)]);
     let state = custom_state(&board);
     let before = view(&state, "p1", ViewerAccess::Player);
-    let king_pick = table_zone(&before, "hand")
-        .and_then(|zone| zone.cards.iter().find(|card| card.asset_id == "king"))
-        .and_then(|card| card.pick.as_ref())
-        .expect("国王应可点选");
-    assert!(king_pick.target_ids.iter().any(|id| id == "p2"));
-    assert!(!king_pick.target_ids.iter().any(|id| id == "p1"));
+    let play = before.allowed_actions.iter().find(|a| a.action_type == "play").unwrap();
+    let king = play.payload_schema["oneOf"].as_array().unwrap().iter().find(|b| b["properties"]["card_id"]["const"] == "r1-01-7国王").unwrap();
+    let targets = king["properties"]["target_id"]["oneOf"].as_array().unwrap();
+    assert!(targets.iter().any(|t| t["const"] == "p2"));
+    assert!(!targets.iter().any(|t| t["const"] == "p1"));
+    assert!(table_scene(&before).2[0].bindings.contains(&TableBinding::seats("target_id")));
 
     let out = apply_no_rng(
         &state,
@@ -1025,7 +1025,7 @@ fn king_swaps_hands_without_revealing_cards_and_projection_image_panels() {
         hand.cards[0].detail_placement,
         Some(TableCardDetailPlacement::Overlay)
     );
-    assert!(hand.cards[0].pick.is_none());
+    assert!(table_scene(&v1).2.is_empty());
 
     let v3 = view(&out.state, "p3", ViewerAccess::Player);
     let assets_3 = table_assets(&v3);
@@ -1035,12 +1035,12 @@ fn king_swaps_hands_without_revealing_cards_and_projection_image_panels() {
     assert!(!assets_3.contains(&"baron"));
 }
 
-fn find_table_scene(node: &LayoutNode) -> Option<(&[TableSeat], &[TableZone])> {
+fn find_table_scene(node: &LayoutNode) -> Option<(&[TableSeat], &[TableZone], &[TableAction])> {
     match node {
         LayoutNode::Item {
-            content: StageComponent::TableScene { seats, zones },
+            content: StageComponent::TableScene { seats, zones, actions },
             ..
-        } => Some((seats, zones)),
+        } => Some((seats, zones, actions)),
         LayoutNode::Row { children, .. } | LayoutNode::Column { children, .. } => {
             children.iter().find_map(find_table_scene)
         }
@@ -1048,7 +1048,7 @@ fn find_table_scene(node: &LayoutNode) -> Option<(&[TableSeat], &[TableZone])> {
     }
 }
 
-fn table_scene(view: &ProjectedView) -> (&[TableSeat], &[TableZone]) {
+fn table_scene(view: &ProjectedView) -> (&[TableSeat], &[TableZone], &[TableAction]) {
     view.ui_directives
         .iter()
         .find_map(|directive| match directive {
@@ -1088,13 +1088,13 @@ fn assert_schema_1_3_layout(view: &ProjectedView) {
 
 /// 取出牌桌中指定区域。
 fn table_zone<'a>(view: &'a ProjectedView, id: &str) -> Option<&'a TableZone> {
-    let (_, zones) = table_scene(view);
+    let (_, zones, _) = table_scene(view);
     zones.iter().find(|zone| zone.id == id)
 }
 
 /// 收集牌桌上出现的公开图片键。
 fn table_assets(view: &ProjectedView) -> Vec<&str> {
-    let (seats, zones) = table_scene(view);
+    let (seats, zones, _) = table_scene(view);
     seats
         .iter()
         .flat_map(|seat| {
@@ -1247,7 +1247,7 @@ fn presentation_tracks_cards_and_isolates_priest_peek() {
 
     // 手牌投影带有稳定的 instance_id。
     let p1_view = view(&out.state, "p1", ViewerAccess::Player);
-    let (_, p1_zones) = table_scene(&p1_view);
+    let (_, p1_zones, _) = table_scene(&p1_view);
     let hand_ids: Vec<_> = p1_zones
         .iter()
         .find(|z| z.id == "hand")
@@ -1671,7 +1671,7 @@ fn schema_1_3_layout_and_target_schemas_cover_all_phases_and_viewers() {
         );
     }
 
-    // 3. 大臣整理阶段保留 order_field 且布局合规。
+    // 大臣的置底牌按点击顺序提交。
     let mut chan = board.clone();
     chan.stage = Stage::Chancellor;
     chan.hands.insert(
@@ -1684,10 +1684,9 @@ fn schema_1_3_layout_and_target_schemas_cover_all_phases_and_viewers() {
     );
     let chan_view = view(&custom_state(&chan), "p1", ViewerAccess::Player);
     assert_schema_1_3_layout(&chan_view);
-    assert_eq!(
-        table_zone(&chan_view, "hand").unwrap().order_field.as_deref(),
-        Some("bottom")
-    );
+    let keep = &table_scene(&chan_view).2[0];
+    assert_eq!(keep.action_type, "keep");
+    assert!(keep.bindings.iter().any(|b| b.ordered == Some(true) && b.assign.contains_key("bottom")));
 
     // 4. 终局阶段所有视角均为合法布局树。
     let mut end = base_board(2);

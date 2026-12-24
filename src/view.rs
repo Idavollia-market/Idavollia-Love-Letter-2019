@@ -451,6 +451,7 @@ impl Board {
             card.instance_id = Some(LAST_PLAYED_ANCHOR.into());
             zones.push(center_zone("last_played", "刚打出", vec![card]));
         }
+        let mut actions = Vec::new();
         if mine
             && !revealing
             && let Some(hand) = self.hands.get(actor)
@@ -464,34 +465,25 @@ impl Board {
             } else {
                 "你的手牌"
             };
+            if chancellor {
+                let mut order = TableBinding::cards("hand", "bottom");
+                order.ordered = Some(true);
+                let mut keep = TableBinding::cards("hand", "card_id");
+                keep.label = Some("留".into());
+                actions.push(TableAction {
+                    field_order: Some(vec!["card_id".into(), "bottom".into()]),
+                    ..TableAction::new("keep", vec![keep, order])
+                });
+            } else if can_act && self.stage == Stage::Play {
+                actions.push(TableAction::new("play", vec![
+                    TableBinding::cards("hand", "card_id"),
+                    TableBinding::seats("target_id"),
+                ]));
+            }
             let cards = hand
                 .iter()
                 .map(|card| {
                     let legal = !self.countess_forced(actor) || card.role == Role::Countess;
-                    let pick = if can_act && legal {
-                        let (requires, target_ids) = if chancellor {
-                            (vec!["bottom".into()], Vec::new())
-                        } else {
-                            self.play_binding(actor, card.role)
-                        };
-                        Some(TablePick {
-                            action_type: if chancellor {
-                                "keep".into()
-                            } else {
-                                "play".into()
-                            },
-                            field: "card_id".into(),
-                            value: json!(card.id),
-                            requires,
-                            target_ids,
-                            primary: true,
-                            await_drop: None,
-                            hint: None,
-                            confirm: Some(true),
-                        })
-                    } else {
-                        None
-                    };
                     TableCard {
                         instance_id: Some(card.id.clone()),
                         asset_id: card.role.asset_id().into(),
@@ -504,7 +496,7 @@ impl Board {
                         detail: Some(card.role.card_text().into()),
                         detail_placement: Some(TableCardDetailPlacement::Overlay),
                         face_down: false,
-                        pick,
+                        value: None,
                     }
                 })
                 .collect();
@@ -512,15 +504,8 @@ impl Board {
                 id: "hand".into(),
                 slot: TableSlot::Hand,
                 label: label.into(),
-                drops: None,
                 tokens: None,
-                when_field: None,
                 count: None,
-                order_field: if chancellor {
-                    Some("bottom".into())
-                } else {
-                    None
-                },
                 cards,
             });
         }
@@ -533,6 +518,9 @@ impl Board {
                 .flatten()
                 .any(|card| card.role == Role::Guard && !self.other_targets(actor).is_empty());
             if needs_guess {
+                if let Some(play) = actions.first_mut() {
+                    play.bindings.push(TableBinding::choices("guess", "guess"));
+                }
                 let cards = Role::NON_GUARD_RANKS
                     .into_iter()
                     .filter_map(Role::from_rank)
@@ -544,34 +532,22 @@ impl Board {
                         detail: Some(role.card_text().into()),
                         detail_placement: Some(TableCardDetailPlacement::Overlay),
                         face_down: false,
-                        pick: Some(TablePick {
-                            action_type: "play".into(),
-                            field: "guess".into(),
-                            value: json!(role.rank()),
-                            requires: Vec::new(),
-                            target_ids: Vec::new(),
-                            primary: false,
-                            await_drop: None,
-                            hint: None,
-                            confirm: None,
-                        }),
+                        value: Some(json!(role.rank())),
                     })
                     .collect();
                 zones.push(TableZone {
                     id: "guess".into(),
                     slot: TableSlot::Choices,
                     label: "声明角色".into(),
-                    drops: None,
                     tokens: None,
-                    when_field: Some("guess".into()),
                     count: None,
-                    order_field: None,
                     cards,
                 });
             }
         }
 
         layout(item(StageComponent::TableScene {
+            actions,
             seats: self.table_seats(viewer),
             zones,
         }))
@@ -667,11 +643,8 @@ fn pile_zone(id: &str, label: &str, count: u32, cards: Vec<TableCard>) -> TableZ
         id: id.into(),
         slot: TableSlot::Pile,
         label: label.into(),
-        drops: None,
         tokens: None,
-        when_field: None,
         count: Some(count),
-        order_field: None,
         cards,
     }
 }
@@ -681,11 +654,8 @@ fn center_zone(id: &str, label: &str, cards: Vec<TableCard>) -> TableZone {
         id: id.into(),
         slot: TableSlot::Center,
         label: label.into(),
-        drops: None,
         tokens: None,
-        when_field: None,
         count: None,
-        order_field: None,
         cards,
     }
 }
@@ -699,7 +669,7 @@ fn role_card(role: Role, caption: Option<String>) -> TableCard {
         detail: Some(role.card_text().into()),
         detail_placement: Some(TableCardDetailPlacement::Overlay),
         face_down: false,
-        pick: None,
+        value: None,
     }
 }
 
@@ -712,7 +682,7 @@ fn back_card(alt: &str) -> TableCard {
         detail: None,
         detail_placement: None,
         face_down: true,
-        pick: None,
+        value: None,
     }
 }
 

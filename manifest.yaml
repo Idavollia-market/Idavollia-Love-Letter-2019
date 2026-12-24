@@ -1,7 +1,7 @@
 schema_version: "1.3"
 plugin_id: "love_letter_2019"
 name: "情书（2019 版）"
-version: "0.3.0"
+version: "0.4.0"
 engine_api_version: "^2.0"
 author: "AI Tabletop Engine contributors"
 license: "MIT"
