@@ -255,6 +255,7 @@ impl Board {
             json!({
                 "round_num": self.round,
                 "starter_id": starter_id,
+                "summary": format!("第 {} 轮开始，{}先手。集齐 {} 枚钟情标记获胜。", self.round, self.seat_name(&starter_id), self.target_tokens),
                 "target_tokens": self.target_tokens,
             }),
             VisibilityScope::Public,

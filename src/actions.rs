@@ -514,7 +514,10 @@ impl Board {
             self.spy_played.insert(actor.into());
         }
 
+        // 客户端优先显示 summary。保留演出和回放使用的结构化字段。
+        let play_index = events.len();
         let mut play_payload = json!({
+            "summary": format!("{actor_name}打出{}。", role.name()),
             "round_num": self.round,
             "turn_num": self.turn,
             "rank": role.rank(),
@@ -658,6 +661,7 @@ impl Board {
                             "baron_tie",
                             Some(actor),
                             json!({
+                                "summary": format!("{actor_name}与{target_name}比点相同，双方均留在本轮。"),
                                 "round_num": self.round,
                                 "actor_id": actor,
                                 "target_id": target,
@@ -685,6 +689,7 @@ impl Board {
                     "card_discarded",
                     Some(target),
                     json!({
+                        "summary": format!("{}弃掉了{}。", self.seat_name(target), discarded.role.name()),
                         "round_num": self.round,
                         "by_actor_id": actor,
                         "rank": discarded.role.rank(),
@@ -720,6 +725,7 @@ impl Board {
                             "round_num": self.round,
                             "target_id": target,
                             "reason": "princess_discarded",
+                            "summary": format!("{}因弃掉公主而出局。", self.seat_name(target)),
                         }),
                         VisibilityScope::Public,
                     ));
@@ -786,6 +792,7 @@ impl Board {
                     self.stage = Stage::Chancellor;
                     let note = format!("{actor_name}打出 6·大臣，抽了 2 张牌，正在整理手牌");
                     self.discards[discard_index].detail = note.clone();
+                    events[play_index].payload["summary"] = json!(note);
                     self.last_public_note = note;
                     return Ok(());
                 } else if self.deck.len() == 1 {
@@ -827,6 +834,7 @@ impl Board {
                         "hands_swapped",
                         Some(actor),
                         json!({
+                            "summary": format!("{actor_name}与{target_name}交换了手牌。"),
                             "round_num": self.round,
                             "actor_id": actor,
                             "target_id": target,
@@ -893,6 +901,7 @@ impl Board {
                         "round_num": self.round,
                         "target_id": actor,
                         "reason": "princess_played",
+                    "summary": format!("{actor_name}因打出公主而出局。"),
                     }),
                     VisibilityScope::Public,
                 ));
@@ -901,6 +910,16 @@ impl Board {
         };
 
         self.discards[discard_index].detail = note.clone();
+        // 有单独的结算事件时，出牌行只描述动作，避免重复播报结果。
+        if !events[play_index + 1..].iter().any(|e| e.visibility == VisibilityScope::Public) {
+            events[play_index].payload["summary"] = json!(note);
+        } else if let Some(target) = target_id {
+            let target_name = self.seat_name(target);
+            events[play_index].payload["summary"] = json!(match guess {
+                Some(g) => format!("{actor_name}打出守卫，猜{target_name}持有{}。", g.name()),
+                None => format!("{actor_name}对{target_name}打出{}。", role.name()),
+            });
+        }
         self.last_public_note = note;
         self.finish_turn(actor, events)
     }
@@ -926,6 +945,7 @@ impl Board {
             "chancellor_completed",
             Some(actor),
             json!({
+                "summary": format!("{}整理完手牌，将两张牌放回牌库底。", self.seat_name(actor)),
                 "round_num": self.round,
                 "returned_count": 2,
             }),
@@ -1082,7 +1102,9 @@ impl Board {
                 "spy_winner": spy_winner,
                 "tokens": self.tokens,
                 "showdown": public_showdown,
-                "summary": round_summary,
+                "summary": format!("{}。累计标记 {}", round_summary, self.seats.iter()
+                    .map(|s| format!("{} {}/{}", s.display_name, self.tokens.get(&s.actor_id).copied().unwrap_or(0), self.target_tokens))
+                    .collect::<Vec<_>>().join("、")),
             }),
             VisibilityScope::Public,
         ));
@@ -1181,6 +1203,7 @@ impl Board {
                 "round_num": self.round,
                 "target_id": target,
                 "reason": reason,
+                "summary": format!("{}亮出{}，本轮出局。", self.seat_name(target), revealed.role.name()),
                 "revealed_rank": revealed.role.rank(),
                 "revealed_role_id": revealed.role.asset_id(),
                 "revealed_name": revealed.role.name(),

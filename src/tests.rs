@@ -208,6 +208,14 @@ fn event_visible_to(event: &NewEvent, actor: &str, access: ViewerAccess) -> bool
 
 /// 严格断言任何其他席位与普通观众的视图及可见事件中，均不出现他人手牌编号、暗置牌编号和剩余牌库编号。
 fn assert_no_secret_leaks(state: &PluginState, events: &[NewEvent]) {
+    for ev in events {
+        if ev.visibility == VisibilityScope::Public {
+            let text = ev.payload["summary"].as_str().expect("每条公开事件都有中文日志");
+            assert!(text.chars().any(|c| ('一'..='龥').contains(&c)), "{text}");
+        } else {
+            assert!(ev.payload.get("content").is_none(), "私有事件不能进入聊天日志");
+        }
+    }
     let board = Board::decode(state.data.clone()).expect("解码状态");
     let set_aside_id = board.set_aside.as_ref().map(|c| c.id.as_str());
     let deck_ids: Vec<&str> = board.deck.iter().map(|c| c.id.as_str()).collect();
